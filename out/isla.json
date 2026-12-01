@@ -1,0 +1,26 @@
+{
+  "semilla": 12229,
+  "meta_isla": [
+    18,
+    21
+  ],
+  "celdas_visitadas_mano": 290,
+  "resultados": {
+    "mano": {
+      "pisadas": null,
+      "longitud": null
+    },
+    "dfs": {
+      "pisadas": 128,
+      "longitud": 69
+    },
+    "bfs": {
+      "pisadas": 483,
+      "longitud": 65
+    },
+    "astar": {
+      "pisadas": 443,
+      "longitud": 65
+    }
+  }
+}

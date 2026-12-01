@@ -13,12 +13,25 @@ superior izquierda (0, 0) y la salida la esquina inferior derecha
 (filas-1, columnas-1). Las paredes exteriores nunca se abren.
 
 Generador canonico (ver README, seccion de discrepancia): hunt-and-kill
-con 40 bucles y random.Random(semilla). Es el generador estandar
-que mas se acerco a los numeros del reel de referencia en el barrido
-de reproduccion (backtracker, Prim y hunt-and-kill, con varios conteos
-y ordenes); aun asi NO reproduce los numeros exactos del reel, porque
-el codigo original del autor no es publico. Los numeros propios se
-documentan tal cual en el README, sin inventar los de referencia.
+con 40 bucles y random.Random(semilla). El mejor ajuste del barrido
+de reproduccion (scripts/barrido_reproduccion.py) es backtracker +
+20 bucles (error total 149 con variantes de conteo no estandar; 190
+con las convenciones estandar). La combinacion canonica adoptada es
+esta, con las convenciones estandar de conteo (error total 199): es
+la documentada en v0.1.0 y cambiarla de generador cambiaria todos
+los numeros del proyecto, asi que es una decision pendiente, no un
+ajuste a posteriori. Los numeros propios se documentan tal cual en
+el README, sin inventar los de referencia, porque el codigo
+original del autor no es publico.
+
+REQUISITO DE LA INTERFAZ (portabilidad): el generador canonico depende
+de ``random.Random`` de CPython, es decir, del generador Mersenne
+Twister y de la secuencia exacta de ``randrange``/``shuffle``. Una
+reimplementacion en otro lenguaje solo produce el mismo laberinto (mismo
+ASCII, mismo SHA-256) si reproduce bit a bit esa secuencia aleatoria;
+cualquier otro PRNG da otro laberinto valido pero distinto. El metodo
+``metodo_rng="numpy"`` existe solo para el barrido de reproduccion y NO
+es canonico.
 """
 
 import heapq
@@ -39,10 +52,10 @@ FILAS = 21
 COLUMNAS = 25
 SEMILLA = 12229
 BUCLES = 40
-# Orden de vecinos de DFS (Sur, Norte, Oeste, Este) y conteo por pasos
-# (incluidos los retrocesos, igual que la mano): es la combinacion del
-# barrido de reproduccion que mejor ajusta los numeros del reel
-# (DFS 371 pisadas exactas). Ver README, seccion de discrepancia.
+# Orden de vecinos de DFS (Sur, Norte, Oeste, Este) y conteo al
+# descubrir celdas (push): es la combinacion del barrido de
+# reproduccion que mejor ajusta los numeros del reel (DFS 371 pisadas
+# exactas). Ver README, seccion de discrepancia.
 ORDEN_DFS = (2, 0, 3, 1)
 
 
@@ -156,6 +169,57 @@ def _generar_backtracker(semilla, filas, columnas, bucles, orden, metodo_rng):
     return abierto
 
 
+def _generar_prim(semilla, filas, columnas, bucles, metodo_rng="random"):
+    """Genera un laberinto con Prim aleatorizado.
+
+    Empieza en (0, 0) con sus paredes en una frontera; en cada paso
+    elige una pared al azar de la frontera, la abre si une una celda
+    visitada con una sin visitar y anade las paredes de la celda nueva.
+    Despues abre bucles paredes interiores al azar. Es uno de los tres
+    generadores del barrido de reproduccion (ver scripts/).
+
+    Parametros:
+        semilla: entero que fija toda la aleatoriedad.
+        filas, columnas: tamano de la rejilla de celdas.
+        bucles: paredes interiores extra que se abren (ciclos).
+        metodo_rng: "random" o "numpy" (ver _generar_backtracker).
+
+    Devuelve:
+        Matriz numpy.uint8 (filas, columnas) con la mascara de
+        direcciones abiertas de cada celda.
+    """
+    if metodo_rng == "numpy":
+        rng = np.random.default_rng(semilla)
+        elegir = lambda n: int(rng.integers(0, n))
+    else:
+        rng = random.Random(semilla)
+        elegir = lambda n: rng.randrange(n)
+    abierto = np.zeros((filas, columnas), dtype=np.uint8)
+    visitado = np.zeros((filas, columnas), dtype=bool)
+    visitado[0, 0] = True
+    # Frontera: paredes (f, c, bit, opuesto, nf, nc) desde una celda
+    # visitada hacia una vecina sin visitar.
+    frontera = []
+    for df, dc, bit, opuesto in _DIRECCIONES:
+        nf, nc = 0 + df, 0 + dc
+        if 0 <= nf < filas and 0 <= nc < columnas:
+            frontera.append((0, 0, bit, opuesto, nf, nc))
+    while frontera:
+        j = elegir(len(frontera))
+        f, c, bit, opuesto, nf, nc = frontera.pop(j)
+        if visitado[nf, nc]:
+            continue
+        _abrir_pared(abierto, f, c, bit, opuesto, nf, nc)
+        visitado[nf, nc] = True
+        for df, dc, bit2, opuesto2 in _DIRECCIONES:
+            mf, mc = nf + df, nc + dc
+            if (0 <= mf < filas and 0 <= mc < columnas
+                    and not visitado[mf, mc]):
+                frontera.append((nf, nc, bit2, opuesto2, mf, mc))
+    _abrir_bucles(abierto, bucles, elegir)
+    return abierto
+
+
 def _generar_hunt(semilla, filas, columnas, bucles, metodo_rng="random"):
     """Genera un laberinto con hunt-and-kill (caza y mata).
 
@@ -233,7 +297,7 @@ def generar_laberinto(semilla, filas=FILAS, columnas=COLUMNAS, bucles=BUCLES,
         bucles: paredes interiores extra que se abren (ciclos).
         orden: orden base de los vecinos (solo backtracker).
         metodo_rng: "random" o "numpy".
-        metodo: "hunt" (hunt-and-kill, canonico) o "backtracker".
+        metodo: "hunt" (hunt-and-kill, canonico), "backtracker" o "prim".
 
     Devuelve:
         Matriz numpy.uint8 (filas, columnas) con la mascara de
@@ -242,6 +306,8 @@ def generar_laberinto(semilla, filas=FILAS, columnas=COLUMNAS, bucles=BUCLES,
     if metodo == "backtracker":
         return _generar_backtracker(semilla, filas, columnas, bucles,
                                     orden, metodo_rng)
+    if metodo == "prim":
+        return _generar_prim(semilla, filas, columnas, bucles, metodo_rng)
     return _generar_hunt(semilla, filas, columnas, bucles, metodo_rng)
 
 
@@ -299,8 +365,11 @@ def _quitar_bucles(recorrido):
     camino, posicion = [], {}
     for celda in recorrido:
         if celda in posicion:
+            # La celda ya esta al final del camino recortado: el bucle
+            # se corta sin volver a meterla (si no, quedaria duplicada).
             del camino[posicion[celda] + 1:]
             posicion = {cel: i for i, cel in enumerate(camino)}
+            continue
         camino.append(celda)
         posicion[celda] = len(camino) - 1
     return camino
@@ -390,10 +459,12 @@ def resolver_dfs(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW,
     padres = {inicio: None}
     pila = [inicio]
     pisadas = 1 if contar == "push" else 0
+    orden_visita = [inicio] if contar == "push" else []
     while pila:
         celda = pila.pop()
         if contar == "pop":
             pisadas += 1
+            orden_visita.append(celda)
         if celda == meta:
             break
         for vecina in reversed(vecinos_abiertos(abierto, *celda, orden=orden)):
@@ -402,15 +473,22 @@ def resolver_dfs(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW,
                 pila.append(vecina)
                 if contar == "push":
                     pisadas += 1
+                    orden_visita.append(vecina)
     camino = _camino_desde_padres(padres, inicio, meta)
     return {"pisadas": pisadas, "camino": camino,
-            "longitud": len(camino) - 1}
+            "longitud": len(camino) - 1, "orden": orden_visita}
 
 
 def _dfs_caminata(abierto, inicio, meta, orden):
     """DFS como caminata: avanza al primer vecino sin visitar y, al
     atascarse, retrocede un paso; cada paso (ida o vuelta) es una
     pisada. El camino final es el del arbol DFS.
+
+    Convencion de conteo: la celda inicial cuenta como 1 pisada (igual
+    que la mano y que DFS por push), asi ``len(orden) == pisadas``.
+    Al retroceder se anota la celda a la que se vuelve; si la pila se
+    vacia no queda a donde retroceder y la caminata termina sin contar
+    un paso extra ni duplicar la celda actual.
 
     Parametros:
         abierto: mascara de direcciones abiertas.
@@ -423,7 +501,8 @@ def _dfs_caminata(abierto, inicio, meta, orden):
     padres = {inicio: None}
     pila = [inicio]
     visitadas = {inicio}
-    pisadas = 0
+    pisadas = 1  # La celda inicial cuenta como 1.
+    orden_visita = [inicio]
     while pila:
         celda = pila[-1]
         if celda == meta:
@@ -435,15 +514,19 @@ def _dfs_caminata(abierto, inicio, meta, orden):
                 break
         if avance is None:
             pila.pop()
+            if not pila:
+                break  # Sin a donde retroceder: fin de la caminata.
             pisadas += 1  # Paso de retroceso.
+            orden_visita.append(pila[-1])
             continue
         visitadas.add(avance)
         padres[avance] = celda
         pila.append(avance)
         pisadas += 1  # Paso hacia adelante.
+        orden_visita.append(avance)
     camino = _camino_desde_padres(padres, inicio, meta)
     return {"pisadas": pisadas, "camino": camino,
-            "longitud": len(camino) - 1}
+            "longitud": len(camino) - 1, "orden": orden_visita}
 
 
 def resolver_bfs(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW,
@@ -462,10 +545,12 @@ def resolver_bfs(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW,
     padres = {inicio: None}
     cola = deque([inicio])
     pisadas = 1 if contar == "push" else 0
+    orden_visita = [inicio] if contar == "push" else []
     while cola:
         celda = cola.popleft()
         if contar == "pop":
             pisadas += 1
+            orden_visita.append(celda)
         if celda == meta:
             break
         for vecina in vecinos_abiertos(abierto, *celda, orden=orden):
@@ -474,9 +559,10 @@ def resolver_bfs(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW,
                 cola.append(vecina)
                 if contar == "push":
                     pisadas += 1
+                    orden_visita.append(vecina)
     camino = _camino_desde_padres(padres, inicio, meta)
     return {"pisadas": pisadas, "camino": camino,
-            "longitud": len(camino) - 1}
+            "longitud": len(camino) - 1, "orden": orden_visita}
 
 
 def resolver_astar(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW):
@@ -485,9 +571,13 @@ def resolver_astar(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW):
     La heuristica es admisible (nunca sobreestima en rejilla sin pesos),
     asi que garantiza el camino mas corto. Los empates en f se rompen
     por menor h (mas cerca de la meta) y luego por orden de insercion.
+    Un nodo re-descubierto con mejor g deja una entrada obsoleta en el
+    heap: al extraerla se descarta sin contarla (closed set), asi cada
+    celda se expande como mucho una vez.
 
     Parametros y devolucion: como en resolver_dfs, con pisadas =
-    nodos sacados de la cola de prioridad hasta extraer la meta.
+    nodos sacados de la cola de prioridad hasta extraer la meta,
+    sin contar las entradas obsoletas del heap.
     """
     filas, columnas = abierto.shape
     if meta is None:
@@ -496,12 +586,19 @@ def resolver_astar(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW):
         return abs(celda[0] - meta[0]) + abs(celda[1] - meta[1])
     padres = {inicio: None}
     g = {inicio: 0}
+    cerrado = set()
     contador = 0
     heap = [(heuristica(inicio), heuristica(inicio), contador, inicio)]
     pisadas = 0
+    orden_visita = []
     while heap:
         _f, _h, _n, celda = heapq.heappop(heap)
+        if celda in cerrado:
+            # Entrada obsoleta: el nodo ya se expandio con mejor g.
+            continue
+        cerrado.add(celda)
         pisadas += 1
+        orden_visita.append(celda)
         if celda == meta:
             break
         for vecina in vecinos_abiertos(abierto, *celda, orden=orden):
@@ -514,7 +611,7 @@ def resolver_astar(abierto, inicio=(0, 0), meta=None, orden=ORDEN_NESW):
                 heapq.heappush(heap, (nuevo_g + h, h, contador, vecina))
     camino = _camino_desde_padres(padres, inicio, meta)
     return {"pisadas": pisadas, "camino": camino,
-            "longitud": len(camino) - 1}
+            "longitud": len(camino) - 1, "orden": orden_visita}
 
 
 def comparar(abierto, **opciones):
@@ -522,20 +619,28 @@ def comparar(abierto, **opciones):
 
     Parametros:
         abierto: mascara de direcciones abiertas.
-        opciones: se pasan tal cual a los resolvedores (orden, contar...).
+        opciones: se pasan tal cual a los resolvedores (orden, contar...),
+            pero cada una solo llega al algoritmo que la entiende
+            ("walk" es un modo de DFS y nunca llega a BFS).
 
     Devuelve:
         Diccionario {"mano": ..., "dfs": ..., "bfs": ..., "astar": ...}
         con el resultado de cada resolvedor.
     """
-    # Convenciones canonicas: mano derecha; DFS caminata con orden
-    # ORDEN_DFS; BFS por niveles contando extracciones; A* (f, h).
-    dfs_opciones = {"orden": ORDEN_DFS, "contar": "walk"}
+    # Convenciones canonicas: mano derecha; DFS con orden ORDEN_DFS
+    # contando celdas al descubrirlas; BFS por niveles contando
+    # extracciones; A* (f, h).
+    # Cada opcion solo llega al algoritmo que la entiende: "walk" es
+    # un modo de DFS y envenenaria a BFS (resolver_bfs con
+    # contar="walk" devolveria pisadas 0), asi que BFS solo recibe
+    # "push" o "pop" y cualquier otro valor vuelve a su defecto.
+    dfs_opciones = {"orden": ORDEN_DFS, "contar": "push"}
     dfs_opciones.update({k: v for k, v in opciones.items()
                          if k in ("orden", "contar")})
     bfs_opciones = {"orden": ORDEN_NESW, "contar": "pop"}
     bfs_opciones.update({k: v for k, v in opciones.items()
-                         if k in ("orden", "contar")})
+                         if k == "orden"
+                         or (k == "contar" and v in ("push", "pop"))})
     return {
         "mano": resolver_mano(abierto, **{k: v for k, v in opciones.items()
                                            if k in ("direccion_inicial",)}),
@@ -553,7 +658,9 @@ def a_ascii(abierto, inicio=(0, 0), meta=None):
     (2*filas+1) x (2*columnas+1) caracteres; '#' es pared, ' ' es paso,
     'S' la entrada y 'G' la salida. Dos implementaciones del mismo
     generador deben producir exactamente este texto para la misma
-    semilla (comparar con el hash SHA-256 del texto).
+    semilla (comparar con el hash SHA-256 del texto). Eso exige
+    reproducir la secuencia aleatoria de ``random.Random`` de CPython
+    (ver el docstring del modulo): otro PRNG da otro laberinto.
 
     Parametros:
         abierto: mascara de direcciones abiertas.

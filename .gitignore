@@ -1,8 +1,12 @@
 __pycache__/
 *.pyc
+*.pyo
+.pytest_cache/
 .venv/
-graphify-out/
-out/
+venv/
 *.egg-info/
 build/
 dist/
+*.log
+.DS_Store
+graphify-out/

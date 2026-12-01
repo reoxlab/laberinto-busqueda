@@ -1,0 +1,40 @@
+{
+  "n": 20000,
+  "victorias": {
+    "mano": 13068,
+    "dfs": 3444,
+    "bfs": 0,
+    "astar": 3573
+  },
+  "victorias_unicas": {
+    "mano": 12996,
+    "dfs": 3387,
+    "bfs": 0,
+    "astar": 3532
+  },
+  "porcentaje_victoria_unica": {
+    "mano": 64.98,
+    "dfs": 16.93,
+    "bfs": 0.0,
+    "astar": 17.66
+  },
+  "empates": 85,
+  "mano_falla": 0,
+  "media_pisadas": {
+    "mano": 251.21,
+    "dfs": 353.12,
+    "bfs": 503.17,
+    "astar": 356.68
+  },
+  "media_camino": {
+    "mano": 114.02,
+    "dfs": 131.9,
+    "bfs": 62.03,
+    "astar": 62.03
+  },
+  "camino_mas_corto_medio": 62.03,
+  "semilla_base": 0,
+  "filas": 21,
+  "columnas": 25,
+  "bucles": 40
+}
